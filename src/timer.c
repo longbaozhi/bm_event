@@ -10,6 +10,7 @@
  * Change Logs:
  * Date           Author       Notes
  * 2026-05-30     longboazhi   Initial version
+ * 2026-07-25     longbaozhi   add new interface 'void bm_timer_change_period(bm_timer_t *tmr, uint32_t new_period)'
  */
 
 #include "timer.h"
@@ -153,6 +154,22 @@ uint32_t bm_timer_remaining(const bm_timer_t *tmr)
 uint32_t bm_tick_get(void)
 {
     return g_tick_count;
+}
+
+/* ---- 其他操作 ---- */
+
+void bm_timer_change_period(bm_timer_t *tmr, uint32_t new_period)
+{
+    if (tmr == NULL) return;
+    if (tmr->remaining == 0) return;  /* 未运行，不操作 */
+    if (new_period == 0) return;      /* 非法周期 */
+
+    bm_timer_stop(tmr);
+
+    tmr->init_ticks = new_period;
+    tmr->reload = new_period;
+
+    bm_timer_start(tmr);
 }
 
 /* ---- ISR：逐 tick 递减，到期 → 重载 → 回调 → 清理 ---- */

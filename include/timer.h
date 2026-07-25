@@ -16,6 +16,7 @@
  * Change Logs:
  * Date           Author       Notes
  * 2026-05-30     longboazhi   Initial version
+ * 2026-07-25     longbaozhi   add new interface 'void bm_timer_change_period(bm_timer_t *tmr, uint32_t new_period)'
  */
 
 #ifndef BM_TIMER_H__
@@ -114,6 +115,13 @@ uint32_t bm_timer_remaining(const bm_timer_t *tmr);
  * @return 累计 tick 数
  */
 uint32_t bm_tick_get(void);
+
+/**
+ * @brief 改变定时器运行周期
+ * @param tmr        定时器指针
+ * @param new_period 新tick值
+ */
+void bm_timer_change_period(bm_timer_t* tmr, uint32_t new_period);
 
 /**
  * @brief SysTick ISR 入口（逐 tick 递减、到期处理）
