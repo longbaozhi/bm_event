@@ -70,7 +70,7 @@ void *bm_mempool_alloc(bm_mempool_t *pool)
 
     if (pool->free_list == NULL) {
         bm_exit_critical(primask);
-        BM_LOG("mempool OOM size=%d free=0/%d", pool->obj_size, pool->obj_count);
+        BM_LOG("mempool oom size=%d free=0/%d", pool->obj_size, pool->obj_count);
         return NULL;
     }
 

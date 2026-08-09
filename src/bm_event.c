@@ -118,8 +118,8 @@ void bm_event_run(void)
 
 void bm_event_diagnose(void)
 {
-    BM_LOG("--- diagnose ---");
-    BM_LOG("slab free_pages=%u total_pages=%u",
+    BM_LOG("---- diagnose ----");
+    BM_LOG("slab free_pages=%u total=%u",
            bm_slab_free_pages(), (unsigned)BM_SLAB_PAGE_COUNT);
     bm_actor_diagnose();
     bm_timer_diagnose();

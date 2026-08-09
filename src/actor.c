@@ -5,6 +5,7 @@
  * Change Logs:
  * Date           Author       Notes
  * 2026-05-30     longboazhi   Initial version
+ * 2026-08-06     ciscnc       add 4-byte alignment to pool buffers
  */
 
 #include "actor.h"
@@ -16,7 +17,7 @@
 
 /* ---- Actor 内存池（固定大小对象，用 mempool）---- */
 
-static char g_actor_buf[sizeof(bm_actor_t) * BM_ACTOR_POOL_SIZE];
+static char g_actor_buf[sizeof(bm_actor_t) * BM_ACTOR_POOL_SIZE] BM_ALIGNED(4);
 static bm_mempool_t g_actor_pool;
 
 /* ---- 初始化 ---- */
@@ -38,7 +39,7 @@ bm_msg_t *bm_msg_alloc(uint16_t event_id, const void *data, uint16_t data_len)
 
     msg = (bm_msg_t *)bm_slab_alloc(sizeof(bm_msg_t));
     if (msg == NULL) {
-        BM_LOG("msg_alloc OOM event_id=%d len=%d", event_id, data_len);
+        BM_LOG("msg alloc fail event=%d len=%d", event_id, data_len);
         return NULL;
     }
 
@@ -52,7 +53,7 @@ bm_msg_t *bm_msg_alloc(uint16_t event_id, const void *data, uint16_t data_len)
             /* 小数据：slab 分配并复制 */
             msg->data = bm_slab_alloc(data_len);
             if (msg->data == NULL) {
-                BM_LOG("msg_alloc data OOM len=%d", data_len);
+                BM_LOG("msg data alloc fail len=%d", data_len);
                 bm_slab_free(msg);
                 return NULL;
             }
@@ -102,7 +103,7 @@ bm_actor_t *bm_actor_create(uint16_t id, uint8_t high_priority,
 
     actor = (bm_actor_t *)bm_mempool_alloc(&g_actor_pool);
     if (actor == NULL) {
-        BM_LOG("actor_create OOM id=%d", id);
+        BM_LOG("actor alloc fail id=%d", id);
         return NULL;
     }
 
@@ -119,8 +120,8 @@ bm_actor_t *bm_actor_create(uint16_t id, uint8_t high_priority,
     bm_list_push_back(&g_actor_sched.actor_list, &actor->sched_node);
     bm_exit_critical(primask);
 
-    BM_LOG("actor_create id=%d priority=%s", id,
-           high_priority ? "HIGH" : "NORMAL");
+    BM_LOG("actor create id=%d priority=%s", id,
+           high_priority ? "high" : "normal");
     return actor;
 }
 
@@ -137,7 +138,7 @@ void bm_actor_delete(bm_actor_t *actor)
         return;
     }
 
-    BM_LOG("actor_delete id=%d", actor->id);
+    BM_LOG("actor delete id=%d", actor->id);
 
     /* 先从调度链表中摘除，防止 dispatch 再次调度到本 actor */
     primask = bm_enter_critical();
@@ -168,7 +169,7 @@ void bm_actor_delete(bm_actor_t *actor)
 
         /* 检测并告警：用户自管理的大数据残留 */
         if (msg->data != NULL && !(msg->flags & BM_MSG_FLAG_FROM_SLAB)) {
-            BM_LOG("actor_delete id=%d orphaned user data len=%d", actor->id, msg->len);
+            BM_LOG("actor delete id=%d orphaned user data len=%d", actor->id, msg->len);
         }
 
         bm_msg_free(msg);
@@ -200,7 +201,7 @@ void bm_actor_send_msg(bm_actor_t *actor, uint16_t event_id,
 
     msg = bm_msg_alloc(event_id, data, data_len);
     if (msg == NULL) {
-        BM_LOG("send_msg fail actor=%d event_id=%d len=%d", actor->id, event_id, data_len);
+        BM_LOG("send fail actor=%d event=%d len=%d", actor->id, event_id, data_len);
         return;
     }
 

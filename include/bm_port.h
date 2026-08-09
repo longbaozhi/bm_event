@@ -7,6 +7,7 @@
  * Change Logs:
  * Date           Author       Notes
  * 2026-05-30     longboazhi   Initial version
+ * 2026-08-06     ciscnc       add BM_ALIGNED cross-platform alignment macro
  */
 
 #ifndef BM_PORT_H__
@@ -21,12 +22,26 @@ extern "C" {
 
 /* ---- 编译器检测 ---- */
 
-#if defined(__GNUC__)
+#if defined(__GNUC__) || defined(__clang__)
 #define BM_COMPILER_GCC
 #elif defined(__ICCARM__)
 #define BM_COMPILER_IAR
 #elif defined(__CC_ARM) || defined(__ARMCC_VERSION)
 #define BM_COMPILER_ARMCC
+#endif
+
+/* ---- 内存对齐 ---- */
+
+/**
+ * @brief 变量对齐属性，用于 mempool/slab 缓冲区防止非对齐访问 fault
+ *
+ * GCC / Clang / ARMCC 均原生支持 __attribute__((aligned))。
+ * 不支持此语法的编译器可在此添加对应实现。
+ */
+#if defined(BM_COMPILER_GCC) || defined(BM_COMPILER_ARMCC) || defined(BM_COMPILER_IAR)
+#define BM_ALIGNED(n) __attribute__((aligned(n)))
+#else
+#define BM_ALIGNED(n)
 #endif
 
 /* ---- 临界区 ---- */

@@ -11,6 +11,7 @@
  * Date           Author       Notes
  * 2026-05-30     longboazhi   Initial version
  * 2026-07-25     longbaozhi   add new interface 'void bm_timer_change_period(bm_timer_t *tmr, uint32_t new_period)'
+ * 2026-08-06     ciscnc       add 4-byte alignment to pool buffers
  */
 
 #include "timer.h"
@@ -29,13 +30,13 @@ typedef struct {
 
 static bm_timer_mgr_t g_timer_mgr;
 
-static char g_timer_buf[sizeof(bm_timer_t) * BM_TIMER_POOL_SIZE];
+static char g_timer_buf[sizeof(bm_timer_t) * BM_TIMER_POOL_SIZE] BM_ALIGNED(4);
 static bm_mempool_t g_timer_pool;
 
 static volatile uint32_t g_tick_count;
 
 #if BM_TIMER_SW_ENABLE
-static char g_timer_work_buf[sizeof(bm_timer_work_t) * BM_TIMER_POOL_SIZE];
+static char g_timer_work_buf[sizeof(bm_timer_work_t) * BM_TIMER_POOL_SIZE] BM_ALIGNED(4);
 static bm_mempool_t g_timer_work_pool;
 #endif
 
@@ -53,9 +54,8 @@ void bm_timer_init(void)
     bm_mempool_init(&g_timer_work_pool, sizeof(bm_timer_work_t), BM_TIMER_POOL_SIZE, g_timer_work_buf);
 #endif
 
-    BM_LOG("timer init pool=%d hardware=%s software=%s", BM_TIMER_POOL_SIZE,
-           BM_TIMER_HW_ENABLE ? "ON" : "OFF",
-           BM_TIMER_SW_ENABLE ? "ON" : "OFF");
+    BM_LOG("timer init pool=%d hw=%d sw=%d", BM_TIMER_POOL_SIZE,
+           BM_TIMER_HW_ENABLE, BM_TIMER_SW_ENABLE);
 }
 
 /* ---- 创建 / 销毁 ---- */
@@ -71,7 +71,7 @@ bm_timer_t *bm_timer_create(uint8_t flags, uint32_t ticks, uint32_t reload,
 
     tmr = bm_mempool_alloc(&g_timer_pool);
     if (tmr == NULL) {
-        BM_LOG("timer_create OOM flags=0x%02x", flags);
+        BM_LOG("timer alloc fail flags=0x%02x", flags);
         return NULL;
     }
 
@@ -82,8 +82,8 @@ bm_timer_t *bm_timer_create(uint8_t flags, uint32_t ticks, uint32_t reload,
     tmr->flags      = flags;
     tmr->callback   = callback;
 
-    BM_LOG("timer_create ticks=%u reload=%u type=%s", ticks, reload,
-           (flags & BM_TIMER_FLAG_HW) ? "HARDWARE" : "SOFTWARE");
+    BM_LOG("timer create ticks=%u reload=%u type=%s", ticks, reload,
+           (flags & BM_TIMER_FLAG_HW) ? "hw" : "sw");
     return tmr;
 }
 

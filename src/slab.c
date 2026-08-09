@@ -18,6 +18,7 @@
  * Change Logs:
  * Date           Author       Notes
  * 2026-06-10     longboazhi   Initial version
+ * 2026-08-06     ciscnc       add 4-byte alignment to pool buffers
  */
 
 #include "slab.h"
@@ -68,7 +69,7 @@ typedef struct {
 
 /* ---- 全局状态 ---- */
 
-static char g_slab_pool[BM_SLAB_POOL_SIZE];
+static char g_slab_pool[BM_SLAB_POOL_SIZE] BM_ALIGNED(4);
 
 static struct {
     slab_zone_t  zones[BM_SLAB_NUM_CLASSES];
@@ -193,7 +194,7 @@ void *bm_slab_alloc(size_t size)
     uint8_t     bit_mask;
 
     if (size == 0 || size > 64) {
-        BM_LOG("slab alloc invalid size: %d", (int)size);
+        BM_LOG("slab alloc invalid size=%d", (int)size);
         return NULL;
     }
 
@@ -211,7 +212,7 @@ void *bm_slab_alloc(size_t size)
     if (page_idx < 0) {
         if (g_slab.free_page_map == 0) {
             bm_exit_critical(primask);
-            BM_LOG("slab OOM size=%d free_pages=0", obj_size);
+            BM_LOG("slab oom size=%d free_pages=0", obj_size);
             return NULL;
         }
 
@@ -254,7 +255,7 @@ void *bm_slab_alloc(size_t size)
     if (slot >= (int)objs_per_page) {
         /* 位图损坏（free_count>0 但位图全满），不可恢复 */
         bm_exit_critical(primask);
-        BM_LOG("slab alloc: bitmap corruption page=%d", page_idx);
+        BM_LOG("slab alloc bitmap corrupt page=%d", page_idx);
         return NULL;
     }
 
@@ -291,14 +292,14 @@ void bm_slab_free(void *ptr)
 
     page_idx = ptr_to_page(ptr);
     if (page_idx >= PAGE_COUNT) {
-        BM_LOG("slab free: invalid ptr %p", ptr);
+        BM_LOG("slab free invalid ptr %p", ptr);
         return;
     }
 
     size_class_p = page_off(page_idx, HDR_OFF_SIZE_CLASS);
     zi = (int)*size_class_p;
     if (zi >= BM_SLAB_NUM_CLASSES) {
-        BM_LOG("slab free: corrupted page %d size_class=%d", page_idx, zi);
+        BM_LOG("slab free corrupted page=%d size_class=%d", page_idx, zi);
         return;
     }
 
@@ -308,7 +309,7 @@ void bm_slab_free(void *ptr)
 
     slot = ptr_to_slot(ptr, page_idx, obj_size);
     if (slot >= objs_per_page) {
-        BM_LOG("slab free: bad slot %d (page=%d objs=%d)", slot, page_idx, objs_per_page);
+        BM_LOG("slab free bad slot=%d page=%d objs=%d", slot, page_idx, objs_per_page);
         return;
     }
 
