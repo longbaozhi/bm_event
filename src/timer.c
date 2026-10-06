@@ -13,6 +13,8 @@
  * 2026-07-25     longbaozhi   add new interface 'void bm_timer_change_period(bm_timer_t *tmr, uint32_t new_period)'
  * 2026-08-06     ciscnc       add 4-byte alignment to pool buffers
  * 2026-10-06     longbaozhi   fix SW timer work_queue race (ISR push & main pop)
+ * 2026-10-06     longbaozhi   fix bm_timer_delete UAF: purge pending work before free
+ * 2026-10-06     longbaozhi   fix bm_timer_change_period: take effect also when stopped
  */
 
 #include "timer.h"
@@ -95,6 +97,23 @@ void bm_timer_delete(bm_timer_t *tmr)
     }
 
     bm_timer_stop(tmr);
+
+    /* 释放前清理 work_queue 中仍指向该定时器的待处理 work 项：否则定时器内存
+       被释放后，bm_timer_process 后续解引用 W.timer 即为 UAF。stop 已将定时器
+       移出 active，ISR 不会再为其创建新 work 项，此处一次扫描即可清除残留。 */
+    uint32_t primask = bm_enter_critical();
+    bm_list_node_t *node = g_timer_mgr.work_queue.head.next;
+    while (node != NULL) {
+        bm_list_node_t *next = node->next;
+        bm_timer_work_t *work = BM_LIST_ENTRY(node, bm_timer_work_t, node);
+        if (work->timer == tmr) {
+            bm_list_remove(&g_timer_mgr.work_queue, node);
+            bm_mempool_free(&g_timer_work_pool, work);
+        }
+        node = next;
+    }
+    bm_exit_critical(primask);
+
     bm_mempool_free(&g_timer_pool, tmr);
 }
 
@@ -162,13 +181,14 @@ uint32_t bm_tick_get(void)
 void bm_timer_change_period(bm_timer_t *tmr, uint32_t new_period)
 {
     if (tmr == NULL) return;
-    if (tmr->remaining == 0) return;  /* 未运行，不操作 */
     if (new_period == 0) return;      /* 非法周期 */
 
+    /* 无论当前运行/停止都先 stop（running 态从 active 摘除；stopped 态为 no-op），
+       再原地更新周期并(重)启动。这样 stopped 态调用也能生效，可作为“改周期并保活”使用。 */
     bm_timer_stop(tmr);
 
     tmr->init_ticks = new_period;
-    tmr->reload = new_period;
+    tmr->reload     = new_period;
 
     bm_timer_start(tmr);
 }
