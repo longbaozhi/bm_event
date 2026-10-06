@@ -3,7 +3,7 @@
  * @brief   软件定时器实现
  *
  * 到期流程（统一在 ISR）：
- *   减 1 → 到期 → remaining = reload → 回调 → remaining==0 则清理
+ *   减 1 → 到期 → remaining = reload → 回调 → 单次(reload==0)则摘除
  *
  * 清理职责：HW 在 ISR 回调后，SW 在主循环回调后。
  *
@@ -12,6 +12,7 @@
  * 2026-05-30     longboazhi   Initial version
  * 2026-07-25     longbaozhi   add new interface 'void bm_timer_change_period(bm_timer_t *tmr, uint32_t new_period)'
  * 2026-08-06     ciscnc       add 4-byte alignment to pool buffers
+ * 2026-10-06     longbaozhi   fix SW timer work_queue race (ISR push & main pop)
  */
 
 #include "timer.h"
@@ -198,24 +199,31 @@ void bm_timer_tick(uint32_t inc)
                 if (tmr->flags & BM_TIMER_FLAG_HW) {
                     /* HW：原地回调 + 立即清理 */
                     tmr->callback(tmr);
-                    if (tmr->remaining == 0) {
+                    if (tmr->reload == 0) {
+                        uint32_t primask = bm_enter_critical();
                         bm_list_remove(&g_timer_mgr.active, node);
+                        bm_exit_critical(primask);
                     }
                 } else
 #endif
 #if BM_TIMER_SW_ENABLE
                 {
-                    /* SW：post 回调副本到 work_queue */
+                    /* SW：post 回调副本到 work_queue（ISR 与主循环共享，需临界区保护） */
                     bm_timer_work_t *work;
+                    uint32_t        primask;
                     work = (bm_timer_work_t *)bm_mempool_alloc(&g_timer_work_pool);
                     if (work != NULL) {
                         work->callback = tmr->callback;
                         work->timer    = tmr;
+                        primask = bm_enter_critical();
                         bm_list_push_back(&g_timer_mgr.work_queue, &work->node);
+                        bm_exit_critical(primask);
                     } else {
                         /* work slab 耗尽，单次定时器直接清理避免僵尸 */
-                        if (tmr->remaining == 0) {
+                        if (tmr->reload == 0) {
+                            primask = bm_enter_critical();
                             bm_list_remove(&g_timer_mgr.active, node);
+                            bm_exit_critical(primask);
                         }
                     }
                 }
@@ -240,14 +248,25 @@ void bm_timer_process(void)
 #if BM_TIMER_SW_ENABLE
     bm_list_node_t *node;
 
-    while ((node = bm_list_pop_front(&g_timer_mgr.work_queue)) != NULL) {
+    /* work_queue 由 ISR 入队、主循环出队，必须用临界区保护 pop，否则会丢节点/链表损坏 */
+    while (1) {
+        uint32_t primask = bm_enter_critical();
+        node = bm_list_pop_front(&g_timer_mgr.work_queue);
+        bm_exit_critical(primask);
+
+        if (node == NULL) {
+            break;
+        }
+
         bm_timer_work_t *work = BM_LIST_ENTRY(node, bm_timer_work_t, node);
         bm_timer_t      *tmr  = work->timer;
 
         work->callback(tmr);
 
-        if (tmr->remaining == 0) {
-            uint32_t primask = bm_enter_critical();
+        /* 仅单次定时器（reload==0）需要在此摘除；周期定时器保持活跃。
+           用 reload 判定可避免“stop 时已有未消费的 work 项”被重复摘除（list.c:81 断言） */
+        if (tmr->reload == 0) {
+            primask = bm_enter_critical();
             bm_list_remove(&g_timer_mgr.active, &tmr->node);
             bm_exit_critical(primask);
         }
